@@ -1,0 +1,1690 @@
+openapi: 3.0.3
+info:
+  title: URL Shortener API
+  description: |
+    Redis-powered URL shortener (Phases 0–15).
+
+    **Try it:** start the server and open [Swagger UI](/docs).
+
+    **Postman:** Import → Link → `http://127.0.0.1:3000/docs/json` (with server running)
+    or import this file directly from `docs/openapi.yaml`.
+  version: 0.15.0
+
+servers:
+  - url: http://127.0.0.1:3000
+    description: Local development
+
+tags:
+  - name: Health
+    description: Liveness and Redis connectivity
+  - name: URLs
+    description: Short URL CRUD and redirects
+  - name: Users
+    description: Per-user URL ownership (Redis Sets)
+  - name: Leaderboard
+    description: Global URL ranking by clicks (Redis Sorted Sets)
+  - name: Analytics
+    description: Durable click event log (Redis Streams)
+  - name: Notifications
+    description: Real-time click alerts (Redis Pub/Sub)
+  - name: RateLimit
+    description: Per-IP request throttling (Redis String counters)
+  - name: Pipeline
+    description: Batched Redis commands (pipelining)
+  - name: Lua
+    description: Server-side atomic scripts (EVAL / EVALSHA)
+  - name: Cache
+    description: Cache-aside URL record status (Phase 14)
+  - name: Ops
+    description: Readiness and Redis observability (Phase 15)
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      description: Returns 200 when Redis responds to PING; 503 when Redis is unreachable.
+      operationId: getHealth
+      responses:
+        '200':
+          description: Application and Redis are healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthOk'
+              example:
+                status: ok
+                redis: connected
+        '503':
+          description: HTTP server is up but Redis is not reachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthDegraded'
+              example:
+                status: degraded
+                redis: disconnected
+
+  /urls:
+    post:
+      tags: [URLs]
+      summary: Create a short URL
+      description: |
+        Atomically creates url, meta, user set membership, and leaderboard entry via
+        **Lua script** `createUrlAtomic` (`SET NX` + `HSET` + `SADD` + `ZADD`).
+        Rate limited via Lua `rateLimitConsume` (`INCR` + `EXPIRE` on first hit).
+      operationId: createUrl
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUrlRequest'
+            examples:
+              permanent:
+                summary: Permanent URL
+                value:
+                  url: https://example.com/articles/redis-strings
+                  ownerId: user-42
+                  isPrivate: false
+              expiring:
+                summary: URL with TTL
+                value:
+                  url: https://example.com/temporary-offer
+                  expiresInSeconds: 3600
+                  ownerId: user-42
+                  isPrivate: true
+      responses:
+        '201':
+          description: Short URL created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateUrlResponse'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '429':
+          description: Create rate limit exceeded
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+            X-RateLimit-Limit:
+              schema:
+                type: integer
+            X-RateLimit-Remaining:
+              schema:
+                type: integer
+            X-RateLimit-Reset:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+        '500':
+          description: Server failed to create URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalError'
+
+  /urls/{code}:
+    get:
+      tags: [URLs]
+      summary: Get URL details (no redirect)
+      description: Returns the original URL, TTL, and metadata. Uses Redis `GET` + `TTL` + `HGETALL`.
+      operationId: getUrlByCode
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: URL record found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlRecord'
+        '400':
+          description: Invalid short code format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '404':
+          description: URL not found or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+    delete:
+      tags: [URLs]
+      summary: Delete a short URL
+      description: |
+        Removes url, meta, visits, leaderboard entry, and user ownership atomically (Phase 9).
+        Acquires distributed lock before delete (Phase 12).
+      operationId: deleteUrl
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '204':
+          description: URL deleted
+        '400':
+          description: Invalid short code format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '404':
+          description: URL not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+        '409':
+          description: URL locked by another operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceLockedError'
+
+  /urls/{code}/lock:
+    get:
+      tags: [URLs]
+      summary: Check distributed lock status
+      description: |
+        Returns whether `lock:url:{code}` is held and remaining TTL.
+        Uses `GET` + `TTL` on the lock key (Phase 12).
+      operationId: getUrlLockStatus
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Lock status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlLockStatus'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '404':
+          description: URL not found or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+  /urls/{code}/counters:
+    get:
+      tags: [URLs]
+      summary: Compare meta click count vs leaderboard score
+      description: |
+        Read-only consistency check after Phase 9 transactions.
+        Compares `HGET url:{code}:meta clickCount` with `ZSCORE leaderboard:urls`.
+      operationId: getUrlCounters
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Counter comparison
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlCounterConsistency'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '404':
+          description: URL not found or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+  /urls/{code}/visits:
+    get:
+      tags: [URLs]
+      summary: List recent visits for a URL
+      description: |
+        Returns the latest visits (newest first) from `url:{code}:recent-visits`.
+        Uses `LRANGE` and `LLEN`. Capped at 100 entries server-side via `LTRIM`.
+      operationId: getRecentVisits
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Recent visits
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecentVisits'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '404':
+          description: URL not found or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+  /urls/{code}/meta:
+    patch:
+      tags: [URLs]
+      summary: Update URL metadata
+      description: |
+        Updates `isPrivate` on the metadata hash while preserving TTL.
+        Acquires `lock:url:{code}` via `SET NX EX` before write (Phase 12).
+      operationId: updateUrlMeta
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUrlMetaRequest'
+            example:
+              isPrivate: true
+      responses:
+        '200':
+          description: Metadata updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlRecord'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '404':
+          description: URL not found or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+        '409':
+          description: URL locked by another operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceLockedError'
+
+  /users/{userId}/urls:
+    get:
+      tags: [Users]
+      summary: List URLs owned by a user
+      description: Uses Redis `SMEMBERS` and `SCARD` on `user:{userId}:urls`.
+      operationId: listUserUrls
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - name: activeOnly
+          in: query
+          description: |
+            When `true`, filters out codes whose URL key has expired or been deleted
+            (via a batched `EXISTS` check) and returns `staleCount`.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Ownership list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserUrlsList'
+        '400':
+          description: Invalid user id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/{userId}/urls/{code}/owned:
+    get:
+      tags: [Users]
+      summary: Check URL ownership
+      description: Uses Redis `SISMEMBER`.
+      operationId: checkUserUrlOwnership
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Ownership result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserUrlOwnership'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/{userId}/urls/compare/{otherUserId}:
+    get:
+      tags: [Users]
+      summary: Compare two users' URL sets
+      description: Uses Redis `SINTER`, `SUNION`, or `SDIFF`.
+      operationId: compareUserUrlSets
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - name: otherUserId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          example: user-b
+        - name: operation
+          in: query
+          schema:
+            type: string
+            enum: [intersection, union, difference]
+            default: intersection
+      responses:
+        '200':
+          description: Set comparison result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserUrlSetCompare'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /leaderboard/urls:
+    get:
+      tags: [Leaderboard]
+      summary: Top URLs by click count
+      description: Returns highest-scoring members from `leaderboard:urls` via `ZREVRANGE`.
+      operationId: getTopUrls
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TopUrlsResult'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /leaderboard/urls/by-score:
+    get:
+      tags: [Leaderboard]
+      summary: URLs at or above a click threshold
+      description: Uses `ZRANGEBYSCORE` on `leaderboard:urls`.
+      operationId: getUrlsByMinScore
+      parameters:
+        - name: minScore
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+          example: 10
+      responses:
+        '200':
+          description: Matching short codes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlsByScoreResult'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /leaderboard/urls/{code}/rank:
+    get:
+      tags: [Leaderboard]
+      summary: Global rank for a short URL
+      description: Uses `ZREVRANK` and `ZSCORE` (API returns 1-based rank).
+      operationId: getUrlRank
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Rank and click count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlRankResult'
+        '400':
+          description: Invalid short code format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '404':
+          description: URL not on leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+  /leaderboard/urls/{code}/score:
+    get:
+      tags: [Leaderboard]
+      summary: Leaderboard score for a short URL
+      description: Uses `ZSCORE` on `leaderboard:urls`.
+      operationId: getUrlScore
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Click count from leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlScoreResult'
+        '400':
+          description: Invalid short code format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '404':
+          description: URL not on leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+  /analytics/clicks:
+    get:
+      tags: [Analytics]
+      summary: List recent click events
+      description: Returns newest entries from `stream:click-events` via `XREVRANGE`.
+      operationId: listClickEvents
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: code
+          in: query
+          schema:
+            type: string
+            pattern: '^[0-9A-Za-z]{6,12}$'
+          description: Optional filter to one short code
+      responses:
+        '200':
+          description: Click events (newest first)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClickEventsListResult'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /analytics/clicks/count:
+    get:
+      tags: [Analytics]
+      summary: Total click events in stream
+      description: Uses `XLEN` on `stream:click-events`.
+      operationId: getClickStreamCount
+      responses:
+        '200':
+          description: Stream length
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClickStreamCountResult'
+
+  /analytics/clicks/consume:
+    post:
+      tags: [Analytics]
+      summary: Consume click events as a worker
+      description: Uses `XGROUP CREATE` (once) and `XREADGROUP` for the `click-analytics` group.
+      operationId: consumeClickEvents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsumeClickEventsRequest'
+      responses:
+        '200':
+          description: Batch of undelivered events for this consumer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsumeClickEventsResult'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /analytics/clicks/ack:
+    post:
+      tags: [Analytics]
+      summary: Acknowledge processed click events
+      description: Uses `XACK` on the `click-analytics` consumer group.
+      operationId: acknowledgeClickEvents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AckClickEventsRequest'
+      responses:
+        '200':
+          description: Acknowledgement count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckClickEventsResult'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /notifications/subscribers:
+    get:
+      tags: [Notifications]
+      summary: Count subscribers on a notification channel
+      description: Uses `PUBSUB NUMSUB` for the resolved channel name.
+      operationId: getNotificationSubscribers
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [global, url, user]
+        - name: code
+          in: query
+          schema:
+            type: string
+            pattern: '^[0-9A-Za-z]{6,12}$'
+          description: Required when scope is url
+        - name: userId
+          in: query
+          schema:
+            type: string
+            minLength: 1
+          description: Required when scope is user
+      responses:
+        '200':
+          description: Subscriber counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSubscriberCounts'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /notifications/live:
+    get:
+      tags: [Notifications]
+      summary: Live click notifications (SSE)
+      description: |
+        Server-Sent Events stream. Uses a duplicate Redis connection and `SUBSCRIBE`
+        on `notifications:clicks`, `notifications:url:{code}`, or `notifications:user:{userId}`.
+      operationId: streamNotificationLive
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [global, url, user]
+        - name: code
+          in: query
+          schema:
+            type: string
+            pattern: '^[0-9A-Za-z]{6,12}$'
+        - name: userId
+          in: query
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: text/event-stream of click notifications
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /rate-limit/status:
+    get:
+      tags: [RateLimit]
+      summary: Peek current rate-limit counter
+      description: Uses `GET` on the rate-limit key without `INCR` (does not consume a slot).
+      operationId: getRateLimitStatus
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [create, redirect]
+      responses:
+        '200':
+          description: Current window usage for caller IP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitResult'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /pipeline/batch-exists:
+    post:
+      tags: [Pipeline]
+      summary: Batch-check URL existence
+      description: |
+        Pipelines `EXISTS` for each code in one round trip (`execAsPipeline`).
+        Used internally for `GET /users/:userId/urls?activeOnly=true`.
+      operationId: batchUrlExists
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchUrlExistsRequest'
+      responses:
+        '200':
+          description: Existence results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchUrlExistsResponse'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /lua/scripts:
+    get:
+      tags: [Lua]
+      summary: List registered Lua scripts
+      description: |
+        Returns SHA1 hashes for scripts registered via node-redis `defineScript`.
+        Runtime calls use **EVALSHA** automatically.
+      operationId: listLuaScripts
+      responses:
+        '200':
+          description: Registered scripts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LuaScriptsResponse'
+
+  /analytics/daily-clicks:
+    get:
+      tags: [Analytics]
+      summary: Daily click bitmap (BITCOUNT)
+      description: Returns active bit slots in `bitmap:daily-clicks:{date}` (Phase 13).
+      operationId: getDailyClickBitmap
+      parameters:
+        - name: date
+          in: query
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+      responses:
+        '200':
+          description: Bitmap summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyClickBitmapResult'
+
+  /analytics/urls/{code}/unique-visitors:
+    get:
+      tags: [Analytics]
+      summary: Unique visitor estimate (HyperLogLog)
+      description: Returns `PFCOUNT` for `hll:unique-visitors:{code}` (Phase 13).
+      operationId: getUniqueVisitors
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: HyperLogLog estimate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UniqueVisitorsResult'
+        '404':
+          description: Short URL not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+  /analytics/geo/nearby:
+    get:
+      tags: [Analytics]
+      summary: Nearby URL origins (GEORADIUS)
+      description: Finds URLs created with coordinates near a point (Phase 13).
+      operationId: findNearbyUrls
+      parameters:
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: radiusKm
+          in: query
+          schema:
+            type: number
+            default: 100
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        '200':
+          description: Nearby entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeoNearbyResult'
+
+  /cache/urls/{code}/status:
+    get:
+      tags: [Cache]
+      summary: URL record cache status
+      description: Whether `cache:url-record:{code}` is populated and its TTL (Phase 14).
+      operationId: getUrlRecordCacheStatus
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '200':
+          description: Cache status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlRecordCacheStatus'
+        '404':
+          description: Short URL not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+
+  /ops/readiness:
+    get:
+      tags: [Ops]
+      summary: Readiness probe
+      description: Ping + memory check for load-balancer readiness (Phase 15).
+      operationId: getReadiness
+      responses:
+        '200':
+          description: Readiness status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResult'
+
+  /ops/redis-info:
+    get:
+      tags: [Ops]
+      summary: Redis INFO summary
+      description: Parsed subset of `INFO memory`, `server`, `clients`, `keyspace` (Phase 15).
+      operationId: getRedisInfoSummary
+      responses:
+        '200':
+          description: Redis server summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedisInfoSummary'
+
+  /ops/keyspace:
+    get:
+      tags: [Ops]
+      summary: Keyspace scan summary
+      description: Safe `SCAN` with pattern bucket counts (Phase 15).
+      operationId: getKeyspaceSummary
+      parameters:
+        - name: prefix
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Keyspace summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyspaceSummary'
+
+  /{code}:
+    get:
+      tags: [URLs]
+      summary: Redirect to original URL
+      description: |
+        302 redirect to the stored URL. Atomically increments meta + leaderboard (Phase 9),
+        then pipelines visit list, stream, and pub/sub side effects (Phase 10).
+        Rate limited via `INCR` on `rate-limit:redirect:…` (60/min per IP default).
+      operationId: redirectByCode
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '302':
+          description: Redirect to original URL
+          headers:
+            Location:
+              description: Original long URL
+              schema:
+                type: string
+                format: uri
+              example: https://example.com/articles/redis-strings
+        '404':
+          description: Short URL not found or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+        '429':
+          description: Redirect rate limit exceeded
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+            X-RateLimit-Limit:
+              schema:
+                type: integer
+            X-RateLimit-Remaining:
+              schema:
+                type: integer
+            X-RateLimit-Reset:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitExceededError'
+
+components:
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+      example: user-42
+
+    ShortCode:
+      name: code
+      in: path
+      required: true
+      description: 6–12 character base62 short code
+      schema:
+        type: string
+        pattern: '^[0-9A-Za-z]{6,12}$'
+      example: a1B2c3D4
+
+  schemas:
+    HealthOk:
+      type: object
+      required: [status, redis]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        redis:
+          type: string
+          enum: [connected]
+
+    HealthDegraded:
+      type: object
+      required: [status, redis]
+      properties:
+        status:
+          type: string
+          enum: [degraded]
+        redis:
+          type: string
+          enum: [disconnected]
+
+    CreateUrlRequest:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          example: https://example.com/long/path
+        expiresInSeconds:
+          type: integer
+          minimum: 1
+          description: Optional TTL in seconds (applied to both url and meta keys)
+          example: 3600
+        ownerId:
+          type: string
+          minLength: 1
+          default: anonymous
+          example: user-42
+        isPrivate:
+          type: boolean
+          default: false
+          example: false
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+          description: Optional origin latitude (requires longitude)
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+          description: Optional origin longitude (requires latitude)
+
+    UpdateUrlMetaRequest:
+      type: object
+      required: [isPrivate]
+      properties:
+        isPrivate:
+          type: boolean
+          example: true
+
+    UrlMeta:
+      type: object
+      required: [ownerId, createdAt, updatedAt, clickCount, isPrivate]
+      properties:
+        ownerId:
+          type: string
+          example: user-42
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        clickCount:
+          type: integer
+          minimum: 0
+          example: 0
+        isPrivate:
+          type: boolean
+          example: false
+
+    CreateUrlResponse:
+      type: object
+      required: [code, originalUrl, meta]
+      properties:
+        code:
+          type: string
+          example: a1B2c3D4
+        originalUrl:
+          type: string
+          format: uri
+        expiresInSeconds:
+          type: integer
+          description: Present only when an expiration was requested at creation
+        meta:
+          $ref: '#/components/schemas/UrlMeta'
+
+    UrlRecord:
+      type: object
+      required: [code, originalUrl, ttlSeconds, meta]
+      properties:
+        code:
+          type: string
+          example: a1B2c3D4
+        originalUrl:
+          type: string
+          format: uri
+        ttlSeconds:
+          type: integer
+          description: |
+            Redis TTL: `-2` missing, `-1` no expiry, `>0` seconds remaining
+          example: 3574
+        meta:
+          $ref: '#/components/schemas/UrlMeta'
+
+    ValidationError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: invalid_request
+        details:
+          type: object
+          additionalProperties: true
+
+    NotFoundError:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          example: not_found
+        message:
+          type: string
+          example: Short URL not found or expired
+
+    InternalError:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          example: internal_error
+        message:
+          type: string
+          example: An unexpected error occurred
+
+    UserUrlsList:
+      type: object
+      required: [userId, codes, count]
+      properties:
+        userId:
+          type: string
+          example: user-42
+        codes:
+          type: array
+          items:
+            type: string
+          example: [a1B2c3D4, x9Y8z7W6]
+        count:
+          type: integer
+          example: 2
+        staleCount:
+          type: integer
+          description: Number of stale codes filtered out; present only when `activeOnly=true`.
+          example: 1
+
+    UserUrlOwnership:
+      type: object
+      required: [userId, code, owned]
+      properties:
+        userId:
+          type: string
+        code:
+          type: string
+        owned:
+          type: boolean
+
+    UserUrlSetCompare:
+      type: object
+      required: [userId, otherUserId, operation, codes, count]
+      properties:
+        userId:
+          type: string
+        otherUserId:
+          type: string
+        operation:
+          type: string
+          enum: [intersection, union, difference]
+        codes:
+          type: array
+          items:
+            type: string
+        count:
+          type: integer
+
+    VisitRecord:
+      type: object
+      required: [timestamp, ipHash, userAgent, referrer]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        ipHash:
+          type: string
+          example: a1b2c3d4e5f67890
+        userAgent:
+          type: string
+        referrer:
+          type: string
+
+    RecentVisits:
+      type: object
+      required: [code, visits, count]
+      properties:
+        code:
+          type: string
+        visits:
+          type: array
+          items:
+            $ref: '#/components/schemas/VisitRecord'
+        count:
+          type: integer
+
+    UrlCounterConsistency:
+      type: object
+      required: [code, metaClickCount, leaderboardScore, inSync]
+      properties:
+        code:
+          type: string
+        metaClickCount:
+          type: integer
+          nullable: true
+        leaderboardScore:
+          type: number
+          nullable: true
+        inSync:
+          type: boolean
+          description: True when meta clickCount equals leaderboard score
+
+    BatchUrlExistsRequest:
+      type: object
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            pattern: '^[0-9A-Za-z]{8}$'
+
+    BatchUrlExistsResponse:
+      type: object
+      required: [codes, exists, commandCount, roundTrips]
+      properties:
+        codes:
+          type: array
+          items:
+            type: string
+        exists:
+          type: array
+          items:
+            type: boolean
+        commandCount:
+          type: integer
+          description: Number of Redis commands in the pipeline
+        roundTrips:
+          type: integer
+          description: Network round trips (always 1 for this endpoint)
+
+    LeaderboardEntry:
+      type: object
+      required: [rank, code, clickCount]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+          example: 1
+        code:
+          type: string
+          example: a1B2c3D4
+        clickCount:
+          type: integer
+          minimum: 0
+          example: 42
+
+    TopUrlsResult:
+      type: object
+      required: [count, entries]
+      properties:
+        count:
+          type: integer
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+
+    UrlRankResult:
+      type: object
+      required: [code, rank, clickCount]
+      properties:
+        code:
+          type: string
+        rank:
+          type: integer
+          minimum: 1
+        clickCount:
+          type: integer
+          minimum: 0
+
+    UrlScoreResult:
+      type: object
+      required: [code, clickCount]
+      properties:
+        code:
+          type: string
+        clickCount:
+          type: integer
+          minimum: 0
+
+    UrlsByScoreResult:
+      type: object
+      required: [minScore, codes, count]
+      properties:
+        minScore:
+          type: integer
+          minimum: 0
+        codes:
+          type: array
+          items:
+            type: string
+        count:
+          type: integer
+
+    ClickEvent:
+      type: object
+      required: [id, code, timestamp, ipHash, userAgent, referrer]
+      properties:
+        id:
+          type: string
+          example: '1719234567890-0'
+        code:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        ipHash:
+          type: string
+        userAgent:
+          type: string
+        referrer:
+          type: string
+
+    ClickEventsListResult:
+      type: object
+      required: [events, count]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClickEvent'
+        count:
+          type: integer
+
+    ClickStreamCountResult:
+      type: object
+      required: [length]
+      properties:
+        length:
+          type: integer
+          minimum: 0
+
+    ConsumeClickEventsRequest:
+      type: object
+      required: [consumer]
+      properties:
+        consumer:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: worker-1
+        count:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+
+    ConsumeClickEventsResult:
+      type: object
+      required: [consumerGroup, consumer, events, count]
+      properties:
+        consumerGroup:
+          type: string
+          example: click-analytics
+        consumer:
+          type: string
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClickEvent'
+        count:
+          type: integer
+
+    AckClickEventsRequest:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+
+    AckClickEventsResult:
+      type: object
+      required: [consumerGroup, acknowledged]
+      properties:
+        consumerGroup:
+          type: string
+          example: click-analytics
+        acknowledged:
+          type: integer
+          minimum: 0
+
+    NotificationChannelInfo:
+      type: object
+      required: [scope, channel, subscriberCount]
+      properties:
+        scope:
+          type: string
+          enum: [global, url, user]
+        channel:
+          type: string
+          example: notifications:url:{a1B2c3D4}
+        subscriberCount:
+          type: integer
+          minimum: 0
+
+    NotificationSubscriberCounts:
+      type: object
+      required: [channels]
+      properties:
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationChannelInfo'
+
+    ClickNotification:
+      type: object
+      required: [type, code, ownerId, clickCount, timestamp, ipHash, userAgent, referrer]
+      properties:
+        type:
+          type: string
+          enum: [click]
+        code:
+          type: string
+        ownerId:
+          type: string
+        clickCount:
+          type: integer
+          minimum: 1
+        timestamp:
+          type: string
+          format: date-time
+        ipHash:
+          type: string
+        userAgent:
+          type: string
+        referrer:
+          type: string
+
+    RateLimitResult:
+      type: object
+      required:
+        - scope
+        - key
+        - identifier
+        - limit
+        - count
+        - remaining
+        - allowed
+        - windowSeconds
+        - resetAtEpochMs
+      properties:
+        scope:
+          type: string
+          enum: [create, redirect]
+        key:
+          type: string
+        identifier:
+          type: string
+        limit:
+          type: integer
+        count:
+          type: integer
+        remaining:
+          type: integer
+        allowed:
+          type: boolean
+        windowSeconds:
+          type: integer
+        resetAtEpochMs:
+          type: integer
+
+    RateLimitExceededError:
+      type: object
+      required: [error, message, scope, limit, remaining, resetAtEpochMs]
+      properties:
+        error:
+          type: string
+          enum: [rate_limit_exceeded]
+        message:
+          type: string
+        scope:
+          type: string
+          enum: [create, redirect]
+        limit:
+          type: integer
+        remaining:
+          type: integer
+        resetAtEpochMs:
+          type: integer
+
+    LuaScriptsResponse:
+      type: object
+      required: [scripts, command, note]
+      properties:
+        scripts:
+          type: array
+          items:
+            type: object
+            required: [name, sha1]
+            properties:
+              name:
+                type: string
+              sha1:
+                type: string
+                description: SHA1 hash used with EVALSHA
+        command:
+          type: string
+          example: EVALSHA
+        note:
+          type: string
+
+    UrlLockStatus:
+      type: object
+      required: [code, locked, ttlSeconds]
+      properties:
+        code:
+          type: string
+        locked:
+          type: boolean
+        ttlSeconds:
+          type: integer
+          description: TTL of lock key (-2 if missing, -1 if no expiry)
+
+    ResourceLockedError:
+      type: object
+      required: [error, message, code]
+      properties:
+        error:
+          type: string
+          enum: [resource_locked]
+        message:
+          type: string
+        code:
+          type: string
+
+    DailyClickBitmapResult:
+      type: object
+      required: [date, activeSlots, bitmapKey]
+      properties:
+        date:
+          type: string
+        activeSlots:
+          type: integer
+        bitmapKey:
+          type: string
+
+    UniqueVisitorsResult:
+      type: object
+      required: [code, estimatedUniqueVisitors, hyperLogLogKey]
+      properties:
+        code:
+          type: string
+        estimatedUniqueVisitors:
+          type: integer
+        hyperLogLogKey:
+          type: string
+
+    GeoNearbyResult:
+      type: object
+      required: [longitude, latitude, radiusKm, entries, count]
+      properties:
+        longitude:
+          type: number
+        latitude:
+          type: number
+        radiusKm:
+          type: number
+        count:
+          type: integer
+        entries:
+          type: array
+          items:
+            type: object
+            required: [code, distanceKm, longitude, latitude]
+            properties:
+              code:
+                type: string
+              distanceKm:
+                type: number
+              longitude:
+                type: number
+              latitude:
+                type: number
+
+    UrlRecordCacheStatus:
+      type: object
+      required: [code, cached, ttlSeconds]
+      properties:
+        code:
+          type: string
+        cached:
+          type: boolean
+        ttlSeconds:
+          type: integer
+
+    ReadinessResult:
+      type: object
+      required: [status, redis, checks]
+      properties:
+        status:
+          type: string
+          enum: [ready, degraded]
+        redis:
+          type: string
+          enum: [connected, disconnected]
+        checks:
+          type: object
+          required: [ping, memoryUnderLimit]
+          properties:
+            ping:
+              type: boolean
+            memoryUnderLimit:
+              type: boolean
+        info:
+          $ref: '#/components/schemas/RedisInfoSummary'
+
+    RedisInfoSummary:
+      type: object
+      required: [redisVersion, uptimeSeconds, connectedClients, usedMemoryHuman, totalKeysEstimate]
+      properties:
+        redisVersion:
+          type: string
+        uptimeSeconds:
+          type: integer
+        connectedClients:
+          type: integer
+        usedMemoryHuman:
+          type: string
+        totalKeysEstimate:
+          type: integer
+
+    KeyspaceSummary:
+      type: object
+      required: [prefix, scannedKeys, patterns]
+      properties:
+        prefix:
+          type: string
+        scannedKeys:
+          type: integer
+        patterns:
+          type: array
+          items:
+            type: object
+            required: [pattern, count]
+            properties:
+              pattern:
+                type: string
+              count:
+                type: integer
