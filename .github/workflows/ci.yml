@@ -35,6 +35,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Build shared package
+        run: npm run build -w @url-shortener/shared
+
       - name: Typecheck
         run: npm run typecheck -w api
 
@@ -60,6 +63,9 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - name: Build shared package
+        run: npm run build -w @url-shortener/shared
 
       - name: Typecheck
         run: npm run typecheck -w web

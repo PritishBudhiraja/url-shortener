@@ -6,6 +6,7 @@
     "dev:api": "npm run dev -w api",
     "dev:web": "npm run dev -w web",
     "build": "npm run build --workspaces --if-present",
+    "build:shared": "npm run build -w @url-shortener/shared",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "check": "npm run check --workspaces --if-present",
