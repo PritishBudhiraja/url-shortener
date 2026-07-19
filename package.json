@@ -1,40 +1,18 @@
 {
-  "name": "url-shortner",
-  "version": "0.1.0",
+  "name": "url-shortener",
   "private": true,
-  "type": "module",
-  "engines": {
-    "node": ">=20"
-  },
+  "workspaces": ["api", "web"],
   "scripts": {
-    "dev": "node --env-file=.env ./node_modules/tsx/dist/cli.mjs watch src/server.ts",
-    "build": "tsc",
-    "start": "node --env-file=.env dist/server.js",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
-    "lint": "biome lint .",
-    "format": "biome format --write .",
-    "check": "biome check .",
-    "check:fix": "biome check --write .",
-    "script:scan-url-count": "node --env-file=.env ./node_modules/tsx/dist/cli.mjs src/scripts/scan-url-count.ts",
-    "script:find-ttl-mismatches": "node --env-file=.env ./node_modules/tsx/dist/cli.mjs src/scripts/find-ttl-mismatches.ts",
-    "script:cleanup-stale-user-urls": "node --env-file=.env ./node_modules/tsx/dist/cli.mjs src/scripts/cleanup-stale-user-urls.ts",
-    "script:subscribe-notifications": "node --env-file=.env ./node_modules/tsx/dist/cli.mjs src/scripts/subscribe-notifications.ts"
+    "dev": "npm run dev --workspaces --if-present",
+    "dev:api": "npm run dev -w api",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test -w api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "check": "npm run check --workspaces --if-present",
+    "check:fix": "npm run check:fix --workspaces --if-present"
   },
-  "dependencies": {
-    "@fastify/swagger": "9.8.1",
-    "@fastify/swagger-ui": "6.1.0",
-    "fastify": "5.10.0",
-    "pino": "10.3.1",
-    "redis": "6.1.0",
-    "zod": "4.4.3"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "2.5.4",
-    "@types/node": "26.1.1",
-    "tsx": "4.23.1",
-    "typescript": "7.0.2",
-    "vitest": "4.1.10"
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

@@ -7,7 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  build:
+  api:
+    name: API
     runs-on: ubuntu-latest
 
     services:
@@ -35,10 +36,33 @@ jobs:
       - run: npm ci
 
       - name: Typecheck
-        run: npm run typecheck
+        run: npm run typecheck -w api
 
       - name: Lint and format check
-        run: npm run check
+        run: npm run check -w api
 
       - name: Test
-        run: npm test
+        run: npm test -w api
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck -w web
+
+      - name: Lint and format check
+        run: npm run check -w web
+
+      - name: Build
+        run: npm run build -w web

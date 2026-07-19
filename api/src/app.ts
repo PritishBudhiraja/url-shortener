@@ -2,10 +2,11 @@
  * Fastify app wiring — repositories, services, routes.
  * Build process & phase notes: docs/BUILD_JOURNAL.md
  */
+import cors from '@fastify/cors';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import type { Env } from './config/env.js';
 import { registerSwagger } from './plugins/swagger.js';
-import { pingRedis } from './redis/client.js';
+import { pingRedis, getRedisClient } from './redis/client.js';
 import { createClickEventsRepository } from './repositories/click-events-repository.js';
 import { createLeaderboardRepository } from './repositories/leaderboard-repository.js';
 import { createNotificationsRepository } from './repositories/notifications-repository.js';
@@ -39,6 +40,7 @@ import { createNotificationService } from './services/notification-service.js';
 import { createOpsService } from './services/ops-service.js';
 import { createPipelineService } from './services/pipeline-service.js';
 import { createRateLimitService } from './services/rate-limit-service.js';
+import { createSeedService } from './services/seed-service.js';
 import { createUrlService } from './services/url-service.js';
 import { createUserService } from './services/user-service.js';
 import type { RateLimitConfig } from './types/rate-limit.js';
@@ -59,6 +61,8 @@ export async function buildApp({
       level: env.LOG_LEVEL,
     },
   });
+
+  await app.register(cors, { origin: true });
 
   if (env.NODE_ENV !== 'test') {
     await registerSwagger(app);
@@ -153,6 +157,11 @@ export async function buildApp({
   const luaService = createLuaService({ urlLuaRepository });
   const cacheService = createCacheService({ repository: urlRepository, urlCacheRepository });
   const opsService = createOpsService({ opsRepository });
+  const seedService = createSeedService({
+    urlService,
+    getRedis: getRedisClient,
+    keyPrefix,
+  });
 
   registerUrlRoutes(app, urlService, rateLimitService);
   registerUserRoutes(app, userService);
@@ -163,7 +172,7 @@ export async function buildApp({
   registerPipelineRoutes(app, pipelineService);
   registerLuaRoutes(app, luaService);
   registerCacheRoutes(app, cacheService);
-  registerOpsRoutes(app, opsService);
+  registerOpsRoutes(app, opsService, seedService);
 
   return app;
 }

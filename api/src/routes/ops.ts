@@ -1,13 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { OpsService } from '../services/ops-service.js';
+import type { SeedService } from '../services/seed-service.js';
 import { parseOrReply } from '../utils/validation.js';
 
 const keyspaceQuerySchema = z.object({
   prefix: z.string().optional(),
 });
 
-export function registerOpsRoutes(app: FastifyInstance, opsService: OpsService): void {
+export function registerOpsRoutes(
+  app: FastifyInstance,
+  opsService: OpsService,
+  seedService: SeedService,
+): void {
   app.get('/ops/readiness', async () => {
     return opsService.getReadiness();
   });
@@ -24,5 +29,17 @@ export function registerOpsRoutes(app: FastifyInstance, opsService: OpsService):
     }
 
     return opsService.getKeyspaceSummary(query.data.prefix);
+  });
+
+  app.get('/ops/seed/status', async () => {
+    return seedService.getStatus();
+  });
+
+  app.post('/ops/seed', async () => {
+    return seedService.seed();
+  });
+
+  app.delete('/ops/seed', async () => {
+    return seedService.clear();
   });
 }

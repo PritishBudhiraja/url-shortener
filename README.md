@@ -1,12 +1,22 @@
 # URL Shortener
 
-A production-style URL shortener and click-analytics service built on **Fastify**,
-**TypeScript**, and **Redis**. It focuses on correct, atomic Redis usage — Lua scripts,
-transactions, pipelines, HyperLogLog, streams, geospatial queries, and per-IP rate
-limiting — behind a clean, layered API.
+A production-style URL shortener and click-analytics platform with a **React** frontend
+and **Fastify** API backend, powered by **Redis**. Features atomic Lua scripts, real-time
+analytics, rate limiting, and a modern UI built with TanStack and shadcn/ui.
+
+## Monorepo Structure
+
+```
+url-shortener/
+├── api/          # Fastify backend (TypeScript, Redis)
+├── web/          # React frontend (TanStack, Tailwind, shadcn/ui)
+├── docker-compose.yml
+└── package.json  # npm workspaces root
+```
 
 ## Features
 
+### API
 - Short-code creation with collision-safe, atomic writes (Lua `EVALSHA`)
 - Fast redirects with click counting and recent-visit history
 - Per-IP rate limiting (create + redirect) via a reusable preHandler
@@ -17,58 +27,64 @@ limiting — behind a clean, layered API.
 - Live click notifications over Server-Sent Events (pub/sub)
 - OpenAPI/Swagger docs, health/readiness probes, graceful shutdown
 
-## Tech stack
+### Web UI
+- Create and manage short URLs
+- Real-time click notifications
+- Analytics dashboard with charts
+- Leaderboard of top URLs
+- Demo data seeding for testing
 
-Node.js 20+ · Fastify 5 · TypeScript · Redis 6 (node-redis) · Zod · Pino · Vitest · Biome
+## Tech Stack
 
-## Quick start
+| Layer | Technologies |
+|-------|-------------|
+| **API** | Node.js 20+, Fastify 5, TypeScript, Redis 6, Zod, Pino, Vitest |
+| **Web** | React 19, TanStack (Router, Query, Table, Form), Tailwind CSS, shadcn/ui |
+| **Tooling** | Biome (lint + format), npm workspaces |
+
+## Quick Start
 
 ```bash
+# Start Redis
 docker compose up -d redis
+
+# Install all dependencies
 npm install
+
+# Start both API and Web in dev mode
 npm run dev
+
+# Or start individually
+npm run dev:api    # API on http://127.0.0.1:3000
+npm run dev:web    # Web on http://127.0.0.1:5173
 ```
-
-- API: http://127.0.0.1:3000
-- Swagger UI: http://127.0.0.1:3000/docs
-- Health: http://127.0.0.1:3000/health
-
-Configuration is read from environment variables (see [.env.example](./.env.example)).
 
 ## Scripts
 
 ```bash
-npm run dev         # watch-mode dev server
-npm run build       # compile to dist/
-npm start           # run compiled server
-npm test            # run the test suite (needs Redis)
-npm run typecheck   # type-check without emitting
-npm run check       # Biome lint + format check
+npm run dev          # Start both API and Web
+npm run dev:api      # Start API only
+npm run dev:web      # Start Web only
+npm run build        # Build all workspaces
+npm test             # Run API tests
+npm run typecheck    # Type-check all workspaces
+npm run check        # Lint + format check all workspaces
 ```
 
-## Architecture
+## Configuration
 
-Requests flow through a thin routing layer into cohesive domain services, which depend
-on focused repositories that own their Redis access:
-
-```
-routes/  ->  services/  ->  repositories/  ->  redis (client + lua)
-```
-
-Validation happens at the HTTP boundary with Zod, errors are handled centrally, and
-every repository is namespaced by a key prefix so tests run in full isolation.
+API configuration via environment variables (see [api/.env.example](./api/.env.example)).
 
 ## Documentation
 
 | Doc | Purpose |
 |-----|---------|
-| [docs/openapi.yaml](./docs/openapi.yaml) | OpenAPI specification (served at `/docs`) |
-| [docs/REDIS_CATALOG.md](./docs/REDIS_CATALOG.md) | Every Redis key and command used, by feature |
-| [docs/DATA_MODEL.md](./docs/DATA_MODEL.md) | Data model, TTLs, cleanup, and failure modes |
-| [docs/DECISIONS.md](./docs/DECISIONS.md) | Design decisions and trade-off log |
-| [docs/REDIS_NOTES.md](./docs/REDIS_NOTES.md) | Redis command reference (syntax, examples) |
-| [docs/QUESTIONNAIRE.md](./docs/QUESTIONNAIRE.md) | Design Q&A about the system and its Redis usage |
-| [docs/BUILD_JOURNAL.md](./docs/BUILD_JOURNAL.md) | Development log — how the service was built, phase by phase |
+| [api/docs/openapi.yaml](./api/docs/openapi.yaml) | OpenAPI specification (served at `/docs`) |
+| [api/docs/REDIS_CATALOG.md](./api/docs/REDIS_CATALOG.md) | Every Redis key and command used |
+| [api/docs/DATA_MODEL.md](./api/docs/DATA_MODEL.md) | Data model, TTLs, cleanup |
+| [api/docs/DECISIONS.md](./api/docs/DECISIONS.md) | Design decisions and trade-offs |
+| [api/docs/REDIS_NOTES.md](./api/docs/REDIS_NOTES.md) | Redis command reference |
+| [api/docs/BUILD_JOURNAL.md](./api/docs/BUILD_JOURNAL.md) | Development log |
 
 ## License
 

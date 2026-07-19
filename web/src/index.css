@@ -1,0 +1,124 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Noto Serif JP', Georgia, 'Times New Roman', serif;
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-success: hsl(var(--success));
+  --color-success-foreground: hsl(var(--success-foreground));
+  --radius-lg: var(--radius-card);
+  --radius-md: var(--radius-field);
+  --radius-sm: 2px;
+}
+
+@layer base {
+  :root {
+    --background: 20 6% 4%;
+    --foreground: 35 18% 88%;
+    --card: 30 8% 8%;
+    --card-foreground: 35 18% 88%;
+    --popover: 30 6% 10%;
+    --popover-foreground: 35 18% 88%;
+    --primary: 351 95% 67%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 30 6% 10%;
+    --secondary-foreground: 35 18% 88%;
+    --muted: 30 6% 10%;
+    --muted-foreground: 30 6% 50%;
+    --accent: 351 95% 67%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84% 71%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 69% 58%;
+    --success-foreground: 0 0% 100%;
+    --border: 30 6% 18%;
+    --input: 30 8% 8%;
+    --ring: 351 95% 67%;
+    --radius-card: 1rem;
+    --radius-field: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply scroll-smooth antialiased;
+  }
+
+  body {
+    @apply min-h-screen bg-background font-sans text-sm leading-relaxed text-foreground;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-serif {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.25);
+    color: hsl(var(--foreground));
+  }
+}
+
+@layer utilities {
+  .surface {
+    @apply rounded-2xl border border-border bg-card;
+  }
+
+  .surface-muted {
+    @apply rounded-xl border border-border bg-muted;
+  }
+
+  .brand-mark {
+    @apply inline-flex items-center rounded-sm px-2.5 py-1 text-lg font-semibold tracking-tight;
+    background: hsl(var(--foreground));
+    color: hsl(var(--background));
+  }
+
+  .page-enter {
+    animation: page-enter 0.35s ease-out both;
+  }
+
+  @keyframes page-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page-enter {
+      animation: none;
+    }
+  }
+}
