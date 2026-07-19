@@ -9,9 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { UserUrlsTable } from '@/components/user-urls-table';
-import { withLockRetry } from '@/hooks/use-mutation-with-toast';
+import { useMutationWithToast, withLockRetry } from '@/hooks/use-mutation-with-toast';
 import { toast } from '@/hooks/use-toast';
 import { useUserId } from '@/hooks/use-user-id';
+import { confirmDelete } from '@/lib/confirm';
 
 export const Route = createFileRoute('/dashboard')({
   component: DashboardPage,
@@ -23,20 +24,21 @@ function DashboardPage(): React.ReactElement {
   const queryClient = useQueryClient();
   const { data, isLoading, refetch } = useQuery(userUrlsQueryOptions(userId, activeOnly));
 
-  const handleDelete = async (code: string): Promise<void> => {
-    if (!window.confirm(`Delete ${code}?`)) return;
-    try {
-      await withLockRetry(() => deleteUrl(code));
+  const deleteMutation = useMutationWithToast({
+    mutationFn: (code: string) => withLockRetry(() => deleteUrl(code)),
+    onSuccess: (_result, code) => {
       toast({ title: 'URL deleted', description: code });
       void refetch();
       void queryClient.invalidateQueries();
-    } catch (error) {
-      toast({
-        variant: 'destructive',
-        title: 'Delete failed',
-        description: error instanceof Error ? error.message : 'Could not delete URL',
-      });
+    },
+  });
+
+  const handleDelete = (code: string): void => {
+    if (!confirmDelete(code)) {
+      return;
     }
+
+    deleteMutation.mutate(code);
   };
 
   return (
@@ -67,7 +69,7 @@ function DashboardPage(): React.ReactElement {
             <UserUrlsTable
               codes={data?.codes ?? []}
               isLoading={isLoading}
-              onDelete={(code) => void handleDelete(code)}
+              onDelete={handleDelete}
             />
             <Button variant="outline" onClick={() => void refetch()}>
               Refresh

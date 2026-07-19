@@ -1,3 +1,4 @@
+import { createUrlSchema } from '@url-shortener/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RateLimitService } from '../services/rate-limit-service.js';
@@ -6,9 +7,9 @@ import type { VisitContext } from '../types/visit.js';
 import { extractClientIp } from '../utils/client-ip.js';
 import { createRateLimitPreHandler } from '../utils/rate-limit-hook.js';
 import {
-  combineFieldErrors,
   parseOrReply,
-  replyInvalid,
+  parseTwoOrReply,
+  replyNotFound,
   shortCodeParamsSchema,
 } from '../utils/validation.js';
 
@@ -23,21 +24,7 @@ function buildVisitContext(request: FastifyRequest): VisitContext {
   };
 }
 
-const createUrlBodySchema = z
-  .object({
-    url: z.string().url({ message: 'url must be a valid URL' }),
-    expiresInSeconds: z.number().int().positive().optional(),
-    ownerId: z.string().min(1).optional(),
-    isPrivate: z.boolean().optional(),
-    latitude: z.number().min(-90).max(90).optional(),
-    longitude: z.number().min(-180).max(180).optional(),
-  })
-  .refine(
-    (value) =>
-      (value.latitude === undefined && value.longitude === undefined) ||
-      (value.latitude !== undefined && value.longitude !== undefined),
-    { message: 'latitude and longitude must be provided together' },
-  );
+const createUrlBodySchema = createUrlSchema;
 
 const updateUrlMetaBodySchema = z.object({
   isPrivate: z.boolean(),
@@ -78,10 +65,7 @@ export function registerUrlRoutes(
     const record = await urlService.getUrlRecord(params.data.code);
 
     if (record === null) {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'Short URL not found or expired',
-      });
+      return replyNotFound(reply);
     }
 
     return record;
@@ -97,30 +81,28 @@ export function registerUrlRoutes(
     const result = await urlService.getCounterConsistency(params.data.code);
 
     if (result === null) {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'Short URL not found or expired',
-      });
+      return replyNotFound(reply);
     }
 
     return result;
   });
 
   app.get('/urls/:code/visits', async (request, reply) => {
-    const parsedParams = shortCodeParamsSchema.safeParse(request.params);
-    const parsedQuery = visitsQuerySchema.safeParse(request.query);
+    const parsed = parseTwoOrReply(
+      reply,
+      { schema: shortCodeParamsSchema, input: request.params },
+      { schema: visitsQuerySchema, input: request.query },
+    );
 
-    if (!parsedParams.success || !parsedQuery.success) {
-      return replyInvalid(reply, combineFieldErrors(parsedParams, parsedQuery));
+    if (!parsed.success) {
+      return parsed.reply;
     }
 
-    const result = await urlService.getRecentVisits(parsedParams.data.code, parsedQuery.data.limit);
+    const [params, query] = parsed.data;
+    const result = await urlService.getRecentVisits(params.code, query.limit);
 
     if (result === null) {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'Short URL not found or expired',
-      });
+      return replyNotFound(reply);
     }
 
     return result;
@@ -136,38 +118,36 @@ export function registerUrlRoutes(
     const status = await urlService.getUrlLockStatus(params.data.code);
 
     if (status === null) {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'Short URL not found or expired',
-      });
+      return replyNotFound(reply);
     }
 
     return status;
   });
 
   app.patch('/urls/:code/meta', async (request, reply) => {
-    const parsedParams = shortCodeParamsSchema.safeParse(request.params);
-    const parsedBody = updateUrlMetaBodySchema.safeParse(request.body);
+    const parsed = parseTwoOrReply(
+      reply,
+      { schema: shortCodeParamsSchema, input: request.params },
+      { schema: updateUrlMetaBodySchema, input: request.body },
+    );
 
-    if (!parsedParams.success || !parsedBody.success) {
-      return replyInvalid(reply, combineFieldErrors(parsedParams, parsedBody));
+    if (!parsed.success) {
+      return parsed.reply;
     }
 
-    const result = await urlService.updateUrlMeta(parsedParams.data.code, parsedBody.data);
+    const [params, body] = parsed.data;
+    const result = await urlService.updateUrlMeta(params.code, body);
 
     if (result.status === 'locked') {
       return reply.status(409).send({
         error: 'resource_locked',
         message: 'URL is locked by another operation; retry shortly',
-        code: parsedParams.data.code,
+        code: params.code,
       });
     }
 
     if (result.status === 'not_found') {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'Short URL not found or expired',
-      });
+      return replyNotFound(reply);
     }
 
     return result.record;
@@ -191,10 +171,7 @@ export function registerUrlRoutes(
     }
 
     if (deleteResult === 'not_found') {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'Short URL not found',
-      });
+      return replyNotFound(reply, 'Short URL not found');
     }
 
     return reply.status(204).send();
@@ -204,25 +181,16 @@ export function registerUrlRoutes(
     '/:code',
     { preHandler: createRateLimitPreHandler(rateLimitService, 'redirect') },
     async (request, reply) => {
-      const parsedParams = shortCodeParamsSchema.safeParse(request.params);
+      const params = parseOrReply(reply, shortCodeParamsSchema, request.params);
 
-      if (!parsedParams.success) {
-        return reply.status(404).send({
-          error: 'not_found',
-          message: 'Short URL not found',
-        });
+      if (!params.success) {
+        return params.reply;
       }
 
-      const originalUrl = await urlService.resolveUrl(
-        parsedParams.data.code,
-        buildVisitContext(request),
-      );
+      const originalUrl = await urlService.resolveUrl(params.data.code, buildVisitContext(request));
 
       if (originalUrl === null) {
-        return reply.status(404).send({
-          error: 'not_found',
-          message: 'Short URL not found or expired',
-        });
+        return replyNotFound(reply);
       }
 
       return reply.redirect(originalUrl);

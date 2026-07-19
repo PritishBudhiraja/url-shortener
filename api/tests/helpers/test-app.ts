@@ -13,6 +13,7 @@ export const testEnv: Env = {
   PORT: 0,
   LOG_LEVEL: 'silent',
   REDIS_URL: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+  CORS_ORIGIN: undefined,
 };
 
 export function createTestKeyPrefix(): string {

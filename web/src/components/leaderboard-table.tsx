@@ -1,6 +1,6 @@
-import { Link } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/data-table';
+import { shortCodeLinkColumn } from '@/lib/table-columns';
 
 interface LeaderboardTableProps {
   readonly entries: Array<{ rank: number; code: string; clickCount: number }>;
@@ -9,19 +9,7 @@ interface LeaderboardTableProps {
 
 const leaderboardColumns: ColumnDef<LeaderboardTableProps['entries'][number]>[] = [
   { accessorKey: 'rank', header: 'Rank' },
-  {
-    accessorKey: 'code',
-    header: 'Code',
-    cell: ({ row }) => (
-      <Link
-        to="/urls/$code"
-        params={{ code: row.original.code }}
-        className="font-medium hover:underline"
-      >
-        {row.original.code}
-      </Link>
-    ),
-  },
+  shortCodeLinkColumn<LeaderboardTableProps['entries'][number]>(),
   { accessorKey: 'clickCount', header: 'Clicks' },
 ];
 

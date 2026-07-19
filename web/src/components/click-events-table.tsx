@@ -1,6 +1,6 @@
-import { Link } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/data-table';
+import { shortCodeLinkColumn } from '@/lib/table-columns';
 import { formatRelativeTime } from '@/lib/utils';
 import type { ClickEvent } from '@/types';
 
@@ -10,15 +10,7 @@ const columns: ColumnDef<ClickEvent>[] = [
     header: 'Time',
     cell: ({ row }) => formatRelativeTime(row.original.timestamp),
   },
-  {
-    accessorKey: 'code',
-    header: 'Code',
-    cell: ({ row }) => (
-      <Link to="/urls/$code" params={{ code: row.original.code }} className="hover:underline">
-        {row.original.code}
-      </Link>
-    ),
-  },
+  shortCodeLinkColumn<ClickEvent>({ className: 'hover:underline' }),
   { accessorKey: 'ipHash', header: 'IP hash' },
   {
     accessorKey: 'userAgent',

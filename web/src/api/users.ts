@@ -1,12 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 import { apiRequest, buildQuery } from '@/api/client';
 import { queryKeys } from '@/lib/query-keys';
-import type {
-  UserUrlOwnershipResult,
-  UserUrlSetCompareResult,
-  UserUrlSetOperation,
-  UserUrlsListResult,
-} from '@/types';
+import type { UserUrlsListResult } from '@/types';
 
 export async function fetchUserUrls(
   userId: string,
@@ -14,25 +9,6 @@ export async function fetchUserUrls(
 ): Promise<UserUrlsListResult> {
   const { data } = await apiRequest<UserUrlsListResult>(
     `/users/${userId}/urls${buildQuery({ activeOnly })}`,
-  );
-  return data;
-}
-
-export async function fetchUserUrlOwnership(
-  userId: string,
-  code: string,
-): Promise<UserUrlOwnershipResult> {
-  const { data } = await apiRequest<UserUrlOwnershipResult>(`/users/${userId}/urls/${code}/owned`);
-  return data;
-}
-
-export async function compareUserUrls(
-  userId: string,
-  otherUserId: string,
-  operation: UserUrlSetOperation = 'intersection',
-): Promise<UserUrlSetCompareResult> {
-  const { data } = await apiRequest<UserUrlSetCompareResult>(
-    `/users/${userId}/urls/compare/${otherUserId}${buildQuery({ operation })}`,
   );
   return data;
 }

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isValidShortCode as sharedIsValidShortCode } from '@url-shortener/shared';
 
 const BASE62_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
@@ -21,5 +22,5 @@ export function generateShortCode(length: number = DEFAULT_CODE_LENGTH): string 
 }
 
 export function isValidShortCode(code: string): boolean {
-  return /^[0-9A-Za-z]{6,12}$/.test(code);
+  return sharedIsValidShortCode(code);
 }

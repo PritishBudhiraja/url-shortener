@@ -5,6 +5,8 @@ export const STALE_TIME_MS = 30_000;
 export const SSE_RECONNECT_DELAY_MS = 1_000;
 export const SSE_MAX_RECONNECT_DELAY_MS = 30_000;
 
-export const SHORT_CODE_REGEX = /^[0-9A-Za-z]{6,12}$/;
-export const SHORT_CODE_MIN_LENGTH = 6;
-export const SHORT_CODE_MAX_LENGTH = 12;
+export {
+  SHORT_CODE_MAX_LENGTH,
+  SHORT_CODE_MIN_LENGTH,
+  SHORT_CODE_REGEX,
+} from '@url-shortener/shared';

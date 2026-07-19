@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
 import {
@@ -16,8 +16,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { UrlCard } from '@/components/url-card';
 import { VisitsTable } from '@/components/visits-table';
-import { withLockRetry } from '@/hooks/use-mutation-with-toast';
+import { useMutationWithToast, withLockRetry } from '@/hooks/use-mutation-with-toast';
 import { toast } from '@/hooks/use-toast';
+import { confirmDelete } from '@/lib/confirm';
 import { formatNumber } from '@/lib/utils';
 
 export const Route = createFileRoute('/urls/$code')({
@@ -35,22 +36,15 @@ function UrlDetailPage(): React.ReactElement {
   const uniqueQuery = useQuery(uniqueVisitorsQueryOptions(code));
   const countersQuery = useQuery(urlCountersQueryOptions(code));
 
-  const metaMutation = useMutation({
+  const metaMutation = useMutationWithToast({
     mutationFn: (isPrivate: boolean) => withLockRetry(() => updateUrlMeta(code, { isPrivate })),
     onSuccess: () => {
       toast({ title: 'Metadata updated' });
       void queryClient.invalidateQueries({ queryKey: urlQueryOptions(code).queryKey });
     },
-    onError: (error) => {
-      toast({
-        variant: 'destructive',
-        title: 'Update failed',
-        description: error instanceof Error ? error.message : 'Could not update metadata',
-      });
-    },
   });
 
-  const deleteMutation = useMutation({
+  const deleteMutation = useMutationWithToast({
     mutationFn: () => withLockRetry(() => deleteUrl(code)),
     onSuccess: () => {
       toast({ title: 'URL deleted' });
@@ -82,8 +76,8 @@ function UrlDetailPage(): React.ReactElement {
         url={url}
         showActions={false}
         onDelete={() => {
-          if (window.confirm(`Delete ${code}?`)) {
-            deleteMutation.mutate();
+          if (confirmDelete(code)) {
+            deleteMutation.mutate(undefined);
           }
         }}
       />

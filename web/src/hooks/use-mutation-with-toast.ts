@@ -4,6 +4,7 @@ import {
   useMutation,
 } from '@tanstack/react-query';
 import { toast } from '@/hooks/use-toast';
+import { MAX_RETRIES } from '@/lib/constants';
 import { ApiError, isApiError } from '@/lib/errors';
 
 export function useMutationWithToast<TData, TVariables, TContext = unknown>(
@@ -32,7 +33,10 @@ export function useMutationWithToast<TData, TVariables, TContext = unknown>(
   });
 }
 
-export async function withLockRetry<T>(operation: () => Promise<T>, maxAttempts = 3): Promise<T> {
+export async function withLockRetry<T>(
+  operation: () => Promise<T>,
+  maxAttempts = MAX_RETRIES,
+): Promise<T> {
   let lastError: Error | undefined;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {

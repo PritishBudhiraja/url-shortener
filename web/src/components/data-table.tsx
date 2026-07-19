@@ -38,11 +38,7 @@ export function DataTable<TData>({
   }
 
   if (data.length === 0) {
-    return (
-      <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-        {emptyMessage}
-      </div>
-    );
+    return <DataTableEmptyState message={emptyMessage} />;
   }
 
   return (
@@ -78,6 +74,14 @@ export function DataTable<TData>({
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+export function DataTableEmptyState({ message }: { readonly message: string }): React.ReactElement {
+  return (
+    <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+      {message}
     </div>
   );
 }

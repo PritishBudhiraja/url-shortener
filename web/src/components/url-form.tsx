@@ -1,5 +1,5 @@
 import { useForm } from '@tanstack/react-form';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { createUrl, fetchRateLimitStatus } from '@/api';
 import { RateLimitBanner } from '@/components/rate-limit-banner';
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useGeolocation } from '@/hooks/use-geolocation';
+import { useMutationWithToast } from '@/hooks/use-mutation-with-toast';
 import { toast } from '@/hooks/use-toast';
 import { useUserId } from '@/hooks/use-user-id';
 import { ApiError } from '@/lib/errors';
@@ -25,20 +26,13 @@ export function UrlForm({ onCreated }: UrlFormProps): React.ReactElement {
   const geolocation = useGeolocation();
   const { userId } = useUserId();
 
-  const mutation = useMutation({
+  const mutation = useMutationWithToast({
     mutationFn: createUrl,
     onSuccess: (result) => {
       toast({ title: 'URL created', description: `Short code: ${result.code}` });
       void queryClient.invalidateQueries({ queryKey: queryKeys.urls.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
       onCreated?.(result);
-    },
-    onError: (error) => {
-      toast({
-        variant: 'destructive',
-        title: error instanceof ApiError && error.isRateLimit ? 'Rate limit exceeded' : 'Error',
-        description: error instanceof Error ? error.message : 'Failed to create URL',
-      });
     },
   });
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { LeaderboardService } from '../services/leaderboard-service.js';
-import { parseOrReply, shortCodeParamsSchema } from '../utils/validation.js';
+import { parseOrReply, replyNotFound, shortCodeParamsSchema } from '../utils/validation.js';
 
 const topUrlsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(10),
@@ -45,10 +45,7 @@ export function registerLeaderboardRoutes(
     const result = await leaderboardService.getUrlRank(params.data.code);
 
     if (result === null) {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'URL not found on leaderboard',
-      });
+      return replyNotFound(reply, 'URL not found on leaderboard');
     }
 
     return result;
@@ -64,10 +61,7 @@ export function registerLeaderboardRoutes(
     const result = await leaderboardService.getUrlScore(params.data.code);
 
     if (result === null) {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'URL not found on leaderboard',
-      });
+      return replyNotFound(reply, 'URL not found on leaderboard');
     }
 
     return result;

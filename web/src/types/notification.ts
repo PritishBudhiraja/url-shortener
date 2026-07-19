@@ -8,5 +8,3 @@ export type ClickNotificationPayload = {
   userAgent: string;
   referrer: string;
 };
-
-export type NotificationScope = 'global' | 'url' | 'user';

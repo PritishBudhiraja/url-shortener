@@ -1,16 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { clearDemoData, seedDemoData, seedStatusQueryOptions } from '@/api/ops';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useMutationWithToast } from '@/hooks/use-mutation-with-toast';
 import { toast } from '@/hooks/use-toast';
+import { confirmClearDemoData } from '@/lib/confirm';
 
 export function SeedDataPanel(): React.ReactElement {
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery(seedStatusQueryOptions());
 
-  const seedMutation = useMutation({
+  const seedMutation = useMutationWithToast({
     mutationFn: seedDemoData,
     onSuccess: (result) => {
       toast({
@@ -21,7 +23,7 @@ export function SeedDataPanel(): React.ReactElement {
     },
   });
 
-  const clearMutation = useMutation({
+  const clearMutation = useMutationWithToast({
     mutationFn: clearDemoData,
     onSuccess: () => {
       toast({ title: 'Demo data cleared' });
@@ -56,7 +58,7 @@ export function SeedDataPanel(): React.ReactElement {
 
         <div className="flex flex-col gap-2">
           <Button
-            onClick={() => seedMutation.mutate()}
+            onClick={() => seedMutation.mutate(undefined)}
             disabled={seedMutation.isPending || clearMutation.isPending}
             className="w-full"
           >
@@ -65,8 +67,8 @@ export function SeedDataPanel(): React.ReactElement {
           <Button
             variant="outline"
             onClick={() => {
-              if (window.confirm('Remove all demo data? Your own URLs will be kept.')) {
-                clearMutation.mutate();
+              if (confirmClearDemoData()) {
+                clearMutation.mutate(undefined);
               }
             }}
             disabled={!data?.seeded || seedMutation.isPending || clearMutation.isPending}

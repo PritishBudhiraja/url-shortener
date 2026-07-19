@@ -16,6 +16,7 @@ import type {
   UrlRecord,
 } from '../types/url.js';
 import type { RecentVisitsResult, VisitContext } from '../types/visit.js';
+import { appErrors } from '../utils/app-error.js';
 import { hashIpAddress } from '../utils/ip-hash.js';
 import { generateShortCode } from '../utils/short-code.js';
 import { createUrlExistenceChecker } from './ensure-url-exists.js';
@@ -111,7 +112,7 @@ export function createUrlService(deps: UrlServiceDependencies): UrlService {
         return result;
       }
 
-      throw new Error('Failed to generate a unique short code');
+      throw appErrors.serviceUnavailable('Failed to generate a unique short code');
     },
 
     async resolveUrl(code: string, visitContext?: VisitContext): Promise<string | null> {

@@ -8,10 +8,11 @@ analytics, rate limiting, and a modern UI built with TanStack and shadcn/ui.
 
 ```
 url-shortener/
-├── api/          # Fastify backend (TypeScript, Redis)
-├── web/          # React frontend (TanStack, Tailwind, shadcn/ui)
+├── api/              # Fastify backend (TypeScript, Redis)
+├── web/              # React frontend (TanStack, Tailwind, shadcn/ui)
+├── packages/shared/  # Shared Zod schemas and validation helpers
 ├── docker-compose.yml
-└── package.json  # npm workspaces root
+└── package.json      # npm workspaces root
 ```
 
 ## Features
@@ -38,9 +39,9 @@ url-shortener/
 
 | Layer | Technologies |
 |-------|-------------|
-| **API** | Node.js 20+, Fastify 5, TypeScript, Redis 6, Zod, Pino, Vitest |
+| **API** | Node.js 22+, Fastify 5, TypeScript, Redis 6, Zod, Vitest |
 | **Web** | React 19, TanStack (Router, Query, Table, Form), Tailwind CSS, shadcn/ui |
-| **Tooling** | Biome (lint + format), npm workspaces |
+| **Tooling** | Biome (lint + format), npm workspaces, Docker |
 
 ## Quick Start
 

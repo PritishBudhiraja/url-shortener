@@ -1,6 +1,11 @@
 import type { AppRedisClient } from '../redis/client.js';
 import type { UrlService } from '../services/url-service.js';
-import { DEMO_URLS_SET_KEY, DEMO_USERS, type SeedResult, type SeedStatusResult } from '../types/seed.js';
+import {
+  DEMO_URLS_SET_KEY,
+  DEMO_USERS,
+  type SeedResult,
+  type SeedStatusResult,
+} from '../types/seed.js';
 
 type DemoUrlTemplate = {
   url: string;
@@ -94,7 +99,8 @@ export function createSeedService(deps: SeedServiceDependencies): SeedService {
 
           const clickCount = randomInt(5, 25);
           for (let click = 0; click < clickCount; click += 1) {
-            const userAgent = USER_AGENTS[randomInt(0, USER_AGENTS.length - 1)] ?? DEFAULT_USER_AGENT;
+            const userAgent =
+              USER_AGENTS[randomInt(0, USER_AGENTS.length - 1)] ?? DEFAULT_USER_AGENT;
             const referrer = REFERRERS[randomInt(0, REFERRERS.length - 1)] ?? '';
             await urlService.resolveUrl(created.code, {
               ipAddress: `10.0.${randomInt(0, 255)}.${randomInt(1, 254)}`,

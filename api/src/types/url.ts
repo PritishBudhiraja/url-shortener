@@ -1,11 +1,6 @@
-export type CreateUrlInput = {
-  url: string;
-  expiresInSeconds?: number | undefined;
-  ownerId?: string | undefined;
-  isPrivate?: boolean | undefined;
-  latitude?: number | undefined;
-  longitude?: number | undefined;
-};
+import type { CreateUrlInput as SharedCreateUrlInput } from '@url-shortener/shared';
+
+export type CreateUrlInput = SharedCreateUrlInput;
 
 export type CreateUrlResult = {
   code: string;

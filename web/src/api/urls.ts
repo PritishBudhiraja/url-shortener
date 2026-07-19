@@ -7,7 +7,6 @@ import type {
   RecentVisitsResult,
   UpdateUrlMetaInput,
   UrlCounterConsistency,
-  UrlLockStatus,
   UrlRecord,
 } from '@/types';
 
@@ -43,11 +42,6 @@ export async function fetchUrlVisits(code: string, limit?: number): Promise<Rece
   return data;
 }
 
-export async function fetchUrlLock(code: string): Promise<UrlLockStatus> {
-  const { data } = await apiRequest<UrlLockStatus>(`/urls/${code}/lock`);
-  return data;
-}
-
 export async function fetchUrlCounters(code: string): Promise<UrlCounterConsistency> {
   const { data } = await apiRequest<UrlCounterConsistency>(`/urls/${code}/counters`);
   return data;
@@ -63,12 +57,6 @@ export const urlVisitsQueryOptions = (code: string, limit = 20) =>
   queryOptions({
     queryKey: queryKeys.urls.visits(code),
     queryFn: () => fetchUrlVisits(code, limit),
-  });
-
-export const urlLockQueryOptions = (code: string) =>
-  queryOptions({
-    queryKey: queryKeys.urls.lock(code),
-    queryFn: () => fetchUrlLock(code),
   });
 
 export const urlCountersQueryOptions = (code: string) =>

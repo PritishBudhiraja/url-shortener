@@ -6,14 +6,9 @@ export type UrlMeta = {
   isPrivate: boolean;
 };
 
-export type CreateUrlInput = {
-  url: string;
-  expiresInSeconds?: number;
-  ownerId?: string;
-  isPrivate?: boolean;
-  latitude?: number;
-  longitude?: number;
-};
+import type { CreateUrlInput } from '@url-shortener/shared';
+
+export type { CreateUrlInput };
 
 export type CreateUrlResult = {
   code: string;

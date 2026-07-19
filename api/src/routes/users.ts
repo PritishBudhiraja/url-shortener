@@ -1,12 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { UserService } from '../services/user-service.js';
-import {
-  combineFieldErrors,
-  parseOrReply,
-  replyInvalid,
-  shortCodeSchema,
-} from '../utils/validation.js';
+import { parseOrReply, parseTwoOrReply, shortCodeSchema } from '../utils/validation.js';
 
 const userIdSchema = z.string().min(1);
 
@@ -71,17 +66,18 @@ export function registerUserRoutes(app: FastifyInstance, userService: UserServic
   });
 
   app.get('/users/:userId/urls/compare/:otherUserId', async (request, reply) => {
-    const parsedParams = compareParamsSchema.safeParse(request.params);
-    const parsedQuery = compareQuerySchema.safeParse(request.query);
+    const parsed = parseTwoOrReply(
+      reply,
+      { schema: compareParamsSchema, input: request.params },
+      { schema: compareQuerySchema, input: request.query },
+    );
 
-    if (!parsedParams.success || !parsedQuery.success) {
-      return replyInvalid(reply, combineFieldErrors(parsedParams, parsedQuery));
+    if (!parsed.success) {
+      return parsed.reply;
     }
 
-    return userService.compareUserUrlSets(
-      parsedParams.data.userId,
-      parsedParams.data.otherUserId,
-      parsedQuery.data.operation,
-    );
+    const [params, query] = parsed.data;
+
+    return userService.compareUserUrlSets(params.userId, params.otherUserId, query.operation);
   });
 }

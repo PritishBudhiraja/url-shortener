@@ -4,7 +4,6 @@ export type {
   GeoNearbyResult,
   UniqueVisitorsResult,
 } from './analytics';
-export type { CacheStatusResult } from './cache';
 export type {
   ClickEvent,
   ClickEventsListResult,
@@ -14,11 +13,9 @@ export type {
   LeaderboardEntry,
   TopUrlsResult,
   UrlRankResult,
-  UrlScoreResult,
   UrlsByScoreResult,
 } from './leaderboard';
-export type { UrlLockStatus } from './lock';
-export type { ClickNotificationPayload, NotificationScope } from './notification';
+export type { ClickNotificationPayload } from './notification';
 export type { RateLimitResult, RateLimitScope } from './rate-limit';
 export type { SeedResult, SeedStatusResult } from './seed';
 export type { UrlCounterConsistency } from './transaction';
@@ -29,10 +26,5 @@ export type {
   UrlMeta,
   UrlRecord,
 } from './url';
-export type {
-  UserUrlOwnershipResult,
-  UserUrlSetCompareResult,
-  UserUrlSetOperation,
-  UserUrlsListResult,
-} from './user';
+export type { UserUrlsListResult } from './user';
 export type { RecentVisitsResult, VisitRecord } from './visit';

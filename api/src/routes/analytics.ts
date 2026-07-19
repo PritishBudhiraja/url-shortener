@@ -1,7 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AnalyticsService } from '../services/analytics-service.js';
-import { parseOrReply, shortCodeParamsSchema, shortCodeSchema } from '../utils/validation.js';
+import {
+  parseOrReply,
+  replyNotFound,
+  shortCodeParamsSchema,
+  shortCodeSchema,
+} from '../utils/validation.js';
 
 const dailyClicksQuerySchema = z.object({
   date: z
@@ -55,10 +60,7 @@ export function registerAnalyticsRoutes(
     const result = await analyticsService.getUniqueVisitorEstimate(params.data.code);
 
     if (result === null) {
-      return reply.status(404).send({
-        error: 'not_found',
-        message: 'Short URL not found or expired',
-      });
+      return replyNotFound(reply);
     }
 
     return result;

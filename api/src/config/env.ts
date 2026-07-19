@@ -6,6 +6,16 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   REDIS_URL: z.string().url(),
+  CORS_ORIGIN: z
+    .string()
+    .optional()
+    .transform((value) => {
+      if (value === undefined || value.length === 0) {
+        return undefined;
+      }
+
+      return value.split(',').map((origin) => origin.trim());
+    }),
 });
 
 export type Env = z.infer<typeof envSchema>;

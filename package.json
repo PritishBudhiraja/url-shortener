@@ -1,18 +1,18 @@
 {
   "name": "url-shortener",
   "private": true,
-  "workspaces": ["api", "web"],
   "scripts": {
     "dev": "npm run dev --workspaces --if-present",
     "dev:api": "npm run dev -w api",
     "dev:web": "npm run dev -w web",
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test -w api",
+    "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "check": "npm run check --workspaces --if-present",
     "check:fix": "npm run check:fix --workspaces --if-present"
   },
   "engines": {
     "node": ">=22.12.0"
-  }
+  },
+  "workspaces": ["api", "web", "packages/shared"]
 }

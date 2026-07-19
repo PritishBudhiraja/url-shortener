@@ -15,11 +15,6 @@ export type UrlRankResult = {
   clickCount: number;
 };
 
-export type UrlScoreResult = {
-  code: string;
-  clickCount: number;
-};
-
 export type UrlsByScoreResult = {
   minScore: number;
   codes: string[];

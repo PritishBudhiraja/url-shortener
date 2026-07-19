@@ -1,26 +1,14 @@
-import { Link } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { DataTable } from '@/components/data-table';
 import { Button } from '@/components/ui/button';
+import { shortCodeLinkColumn } from '@/lib/table-columns';
 
 interface UserUrlRow {
   code: string;
 }
 
 const columns = (onDelete?: (code: string) => void): ColumnDef<UserUrlRow>[] => [
-  {
-    accessorKey: 'code',
-    header: 'Code',
-    cell: ({ row }) => (
-      <Link
-        to="/urls/$code"
-        params={{ code: row.original.code }}
-        className="font-medium hover:underline"
-      >
-        {row.original.code}
-      </Link>
-    ),
-  },
+  shortCodeLinkColumn<UserUrlRow>(),
   {
     id: 'actions',
     header: 'Actions',

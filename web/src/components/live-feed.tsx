@@ -1,4 +1,5 @@
 import { ConnectionStatus } from '@/components/connection-status';
+import { DataTableEmptyState } from '@/components/data-table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useSse } from '@/hooks/use-sse';
 import { cn, formatRelativeTime } from '@/lib/utils';
@@ -19,11 +20,13 @@ export function LiveFeed({ url }: LiveFeedProps): React.ReactElement {
       </CardHeader>
       <CardContent className="space-y-2">
         {events.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-            {state === 'connected'
-              ? 'Waiting for clicks...'
-              : 'Connecting to live notifications...'}
-          </div>
+          <DataTableEmptyState
+            message={
+              state === 'connected'
+                ? 'Waiting for clicks...'
+                : 'Connecting to live notifications...'
+            }
+          />
         ) : (
           events.map((event, index) => (
             <LiveFeedItem

@@ -9,7 +9,6 @@ import type {
   TopUrlsResult,
   UniqueVisitorsResult,
   UrlRankResult,
-  UrlScoreResult,
   UrlsByScoreResult,
 } from '@/types';
 
@@ -65,11 +64,6 @@ export async function fetchLeaderboardByScore(minScore: number): Promise<UrlsByS
 
 export async function fetchUrlRank(code: string): Promise<UrlRankResult> {
   const { data } = await apiRequest<UrlRankResult>(`/leaderboard/urls/${code}/rank`);
-  return data;
-}
-
-export async function fetchUrlScore(code: string): Promise<UrlScoreResult> {
-  const { data } = await apiRequest<UrlScoreResult>(`/leaderboard/urls/${code}/score`);
   return data;
 }
 
